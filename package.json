@@ -1,0 +1,29 @@
+{
+  "name": "bella-store",
+  "version": "1.0.0",
+  "description": "חנות דרופשיפינג בעיצוב נשי + סטודיו שהופך לינק לדף מוצר",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zanaamir/mem.git"
+  },
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/zanaamir/mem/issues"
+  },
+  "homepage": "https://github.com/zanaamir/mem#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "cheerio": "^1.2.0",
+    "express": "^5.3.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,23 @@
+# פריסה בלחיצה ב-Render.com (דורש דיסק קבוע כדי שהמוצרים וההזמנות יישמרו)
+services:
+  - type: web
+    name: bella-store
+    runtime: node
+    plan: starter
+    buildCommand: npm ci
+    startCommand: npm start
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DATA_DIR
+        value: /var/data/db
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+    disk:
+      name: store-data
+      mountPath: /var/data
+      sizeGB: 2
