@@ -45,7 +45,8 @@
     e.preventDefault();
     err.hidden = true;
     const btn = form.querySelector("button[type=submit]");
-    btn.disabled = true; btn.textContent = "שולחת...";
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = "רגע...";
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -54,10 +55,11 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "שגיאה");
+      try { localStorage.removeItem("cart"); } catch (e) {}
       location.href = data.redirect;
     } catch (ex) {
       err.textContent = ex.message; err.hidden = false;
-      btn.disabled = false; btn.textContent = "לסיום ההזמנה";
+      btn.disabled = false; btn.textContent = label;
     }
   });
 })();

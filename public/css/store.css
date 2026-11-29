@@ -197,3 +197,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--r
   .cart-row img { width: 64px; height: 64px; }
 }
 .story.solo { grid-template-columns: 1fr; max-width: 820px; }
+.pay-badges { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 14px 0 4px; }
+.pay-badge { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 4px 10px; font-size: .85rem; font-weight: 600; color: var(--ink); direction: ltr; }
+.pay-badge.apple { background: #000; color: #fff; border-color: #000; }
+.center { text-align: center; }

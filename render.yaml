@@ -13,6 +13,18 @@ services:
         generateValue: true
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: GROW_PAGE_CODE
+        sync: false
+      - key: GROW_USER_ID
+        sync: false
+      - key: GROW_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       - key: DATA_DIR
         value: /var/data/db
       - key: UPLOADS_DIR

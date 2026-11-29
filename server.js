@@ -11,6 +11,7 @@ import { aiEnabled, writeProductCopy, suggestProducts } from "./lib/ai.js";
 import { searchLinks } from "./lib/catalog.js";
 import * as store from "./views/store.js";
 import * as admin from "./views/admin.js";
+import * as pay from "./lib/payments.js";
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "changeme";
@@ -25,8 +26,19 @@ if (ADMIN_PASSWORD === "changeme") {
 const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
+// Stripe צריך את גוף הבקשה המקורי כדי לאמת חתימה — לכן לפני express.json
+app.post("/api/payments/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), (req, res) => {
+  const raw = req.body.toString("utf8");
+  if (!pay.verifyStripeSignature(raw, req.get("stripe-signature"))) return res.status(400).send("bad signature");
+  const event = JSON.parse(raw);
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    const s = event.data.object;
+    if (s.payment_status === "paid") markPaid(s.metadata?.order_id, s.amount_total / 100, s.id);
+  }
+  res.json({ received: true });
+});
 app.use(express.json({ limit: "1mb" }));
-app.use(express.urlencoded({ extended: false }));
+app.use(express.urlencoded({ extended: true })); // extended: Grow שולח שדות בצורה data[sum]
 app.use(express.static("public", { maxAge: "1h" }));
 app.use("/uploads", express.static(UPLOADS, { maxAge: "30d" }));
 
@@ -34,6 +46,7 @@ app.use("/uploads", express.static(UPLOADS, { maxAge: "30d" }));
 const storeSettings = () => {
   const s = { ...db.getSettings() };
   s._usedCategories = [...new Set(db.listProducts().map((p) => p.category))];
+  s._canPay = Boolean(pay.activeProvider());
   return s;
 };
 
@@ -65,7 +78,7 @@ function requireAdmin(req, res, next) {
   res.redirect("/admin/login");
 }
 
-const ctx = () => ({ settings: db.getSettings(), aiOn: aiEnabled() });
+const ctx = () => ({ settings: db.getSettings(), aiOn: aiEnabled(), payProvider: pay.activeProvider() });
 
 function soldMap() {
   const m = {};
@@ -109,7 +122,30 @@ app.get("/api/products", (req, res) => {
 });
 
 const orderHits = new Map();
-app.post("/api/orders", (req, res) => {
+// כתובת הבסיס של האתר (לחזרה מעמוד התשלום). מומלץ להגדיר PUBLIC_URL בשרת.
+const baseUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+
+function markPaid(orderId, amount, ref) {
+  const order = orderId && db.getOrder(orderId);
+  if (!order || order.payment?.status === "paid") return;
+  if (Math.abs(Number(amount) - order.total) > 0.01) {
+    console.warn(`סכום לא תואם בהזמנה ${order.number}: שולם ${amount}, צפוי ${order.total}`);
+    db.updateOrder(order.id, { payment: { ...order.payment, status: "mismatch", paidAmount: amount } });
+    return;
+  }
+  db.updateOrder(order.id, {
+    status: order.status === "new" ? "paid" : order.status,
+    payment: { ...order.payment, status: "paid", paidAmount: amount, paidAt: new Date().toISOString(), ref: ref || order.payment?.ref },
+  });
+}
+
+async function startPayment(order, req) {
+  const p = await pay.createPayment(order, baseUrl(req));
+  db.updateOrder(order.id, { payment: { provider: p.provider, status: "pending", ref: p.ref } });
+  return p.url;
+}
+
+app.post("/api/orders", async (req, res) => {
   // הגבלה פשוטה נגד ספאם: עד 10 הזמנות לשעה מאותה כתובת
   const ip = req.ip;
   const hits = (orderHits.get(ip) || []).filter((t) => Date.now() - t < 3600e3);
@@ -147,13 +183,54 @@ app.post("/api/orders", (req, res) => {
       notes: clip(customer.notes, 500),
     },
   });
+  if (pay.activeProvider()) {
+    try {
+      return res.json({ ok: true, redirect: await startPayment(order, req) });
+    } catch (e) {
+      console.error("payment start failed:", e.message);
+      // ההזמנה נשמרה — הלקוחה תראה בעמוד התודה כפתור לנסות לשלם שוב
+    }
+  }
   res.json({ ok: true, redirect: `/thank-you/${order.id}` });
 });
 
-app.get("/thank-you/:id", (req, res) => {
-  const order = db.getOrder(req.params.id);
+app.get("/thank-you/:id", async (req, res) => {
+  let order = db.getOrder(req.params.id);
   if (!order) return res.status(404).send(store.notFoundPage({ settings: storeSettings() }));
-  res.send(store.thankYouPage({ settings: storeSettings(), order }));
+  if (order.payment?.status === "pending") {
+    try {
+      const r = await pay.checkPayment(order);
+      if (r?.paid) markPaid(order.id, r.amount);
+      order = db.getOrder(order.id);
+    } catch (e) {
+      console.warn("payment check failed:", e.message);
+    }
+  }
+  res.send(store.thankYouPage({ settings: storeSettings(), order, canPay: Boolean(pay.activeProvider()), returnedPaid: req.query.paid === "1", cancelled: req.query.cancelled === "1" }));
+});
+
+// ניסיון תשלום חוזר להזמנה שלא שולמה
+app.post("/pay/:id", async (req, res) => {
+  const order = db.getOrder(req.params.id);
+  if (!order || order.payment?.status === "paid" || order.status === "cancelled" || !pay.activeProvider()) return res.redirect(`/thank-you/${req.params.id}`);
+  try {
+    res.redirect(303, await startPayment(order, req));
+  } catch (e) {
+    console.error("payment start failed:", e.message);
+    res.redirect(`/thank-you/${order.id}?error=1`);
+  }
+});
+
+// התראה מ-Grow (שרת לשרת). המפתח בכתובת מוודא שההתראה אמיתית להזמנה הזו.
+app.post("/api/payments/grow/:id/:key", async (req, res) => {
+  if (!pay.activeProvider() || req.params.key !== pay.orderKey(req.params.id)) return res.status(403).send("forbidden");
+  const d = req.body.data || {};
+  const ok = String(req.body.status) === "1" && (d.statusCode === undefined || String(d.statusCode) === "2");
+  if (ok && (!d.customFields?.cField1 || d.customFields.cField1 === req.params.id)) {
+    markPaid(req.params.id, Number(d.sum), d.transactionId);
+    await pay.growApprove(req.body);
+  }
+  res.send("ok");
 });
 
 app.get("/robots.txt", (req, res) => res.type("text/plain").send(`User-agent: *\nDisallow: /admin\nDisallow: /cart\nSitemap: ${req.protocol}://${req.get("host")}/sitemap.xml\n`));
@@ -374,4 +451,5 @@ app.listen(PORT, () => {
   console.log(`✿ החנות רצה: http://localhost:${PORT}`);
   console.log(`✿ סטודיו ניהול: http://localhost:${PORT}/admin`);
   console.log(aiEnabled() ? "✿ AI פעיל" : "✿ AI כבוי (אפשר להוסיף ANTHROPIC_API_KEY)");
+  console.log(pay.activeProvider() ? `✿ תשלומים: ${pay.activeProvider()}` : "✿ תשלומים כבויים (הזמנות נשמרות ללא תשלום אונליין)");
 });

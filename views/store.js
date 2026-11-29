@@ -199,7 +199,8 @@ export function cartPage({ settings }) {
           <label>מיקוד<input name="zip" autocomplete="postal-code"></label>
         </div>
         <label>הערות להזמנה<textarea name="notes" rows="2"></textarea></label>
-        <button class="btn btn-primary full" type="submit">לסיום ההזמנה</button>
+        <button class="btn btn-primary full" type="submit">${settings._canPay ? "להמשך לתשלום" : "לסיום ההזמנה"}</button>
+        ${settings._canPay ? `${PAY_BADGES}<p class="muted small center">התשלום מתבצע בעמוד מאובטח של חברת הסליקה. אנחנו לא רואות ולא שומרות פרטי אשראי.</p>` : ""}
         <p class="form-error" id="checkoutError" hidden></p>
       </form>
     </div>
@@ -208,18 +209,44 @@ export function cartPage({ settings }) {
   return layout({ title: "סל קניות", settings, body });
 }
 
-export function thankYouPage({ settings: s, order }) {
+const PAY_BADGES = `<div class="pay-badges" aria-label="אמצעי תשלום">
+  <span class="pay-badge apple"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7a4.6 4.6 0 0 0-3.6-1.9c-1.5-.2-3 .9-3.7.9-.8 0-2-.9-3.2-.9a4.8 4.8 0 0 0-4 2.5c-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8s2.1-1.2 2.9-2.4a10 10 0 0 0 1.3-2.7 4.2 4.2 0 0 1-2.3-4zM14 5.4A4.3 4.3 0 0 0 15 2.3a4.4 4.4 0 0 0-2.9 1.5 4.1 4.1 0 0 0-1 3 3.6 3.6 0 0 0 2.9-1.4z"/></svg>Pay</span>
+  <span class="pay-badge google"><b style="color:#4285f4">G</b>&nbsp;Pay</span>
+  <span class="pay-badge">כרטיס אשראי</span>
+</div>`;
+
+export function thankYouPage({ settings: s, order, canPay, returnedPaid, cancelled }) {
+  const paid = order.payment?.status === "paid";
+  const pending = canPay && !paid && order.status !== "cancelled";
+  const first = esc(order.customer.name.split(" ")[0]);
+  let content;
+  if (paid) {
+    content = `<h1>תודה, ${first}!</h1>
+    <p>התשלום התקבל והזמנה <strong>#${order.number}</strong> בדרך אלייך ✿</p>
+    <p class="muted">זמן משלוח: ${esc(s.shippingTime)}. כשהחבילה תצא נשלח לך מספר מעקב.</p>`;
+  } else if (pending && returnedPaid) {
+    content = `<h1>תודה, ${first}!</h1>
+    <p>אנחנו מאשרות את התשלום על הזמנה <strong>#${order.number}</strong>. זה לוקח רגע.</p>
+    <p class="muted">אפשר לרענן את העמוד בעוד כמה שניות.</p>`;
+  } else if (pending) {
+    content = `<h1>${cancelled ? "התשלום לא הושלם" : `כמעט סיימנו, ${first}`}</h1>
+    <p>הזמנה <strong>#${order.number}</strong> שמורה ומחכה לתשלום.</p>
+    <form method="post" action="/pay/${esc(order.id)}"><button class="btn btn-primary">לתשלום מאובטח · ${money(order.total, s.currency)}</button></form>
+    ${PAY_BADGES}`;
+  } else {
+    content = `<h1>תודה, ${first}!</h1>
+    <p>הזמנה מספר <strong>#${order.number}</strong> התקבלה.</p>
+    <p class="muted">${esc(s.paymentInstructions)}</p>
+    ${s.paymentUrl ? `<a class="btn btn-primary" href="${esc(s.paymentUrl.replace("{total}", order.total).replace("{order}", order.number))}">למעבר לתשלום מאובטח · ${money(order.total, s.currency)}</a>` : ""}`;
+  }
   const body = html`
   <section class="wrap narrow thanks">
     <div class="thanks-mark">✿</div>
-    <h1>תודה, ${esc(order.customer.name.split(" ")[0])}!</h1>
-    <p>הזמנה מספר <strong>#${order.number}</strong> התקבלה.</p>
-    <p class="muted">${esc(s.paymentInstructions)}</p>
-    ${s.paymentUrl ? `<a class="btn btn-primary" href="${esc(s.paymentUrl.replace("{total}", order.total).replace("{order}", order.number))}">למעבר לתשלום מאובטח · ${money(order.total, s.currency)}</a>` : ""}
+    ${content}
     <p><a href="/">← חזרה לחנות</a></p>
   </section>
   <script>try{localStorage.removeItem('cart')}catch(e){}</script>`;
-  return layout({ title: "תודה על ההזמנה", settings: s, body });
+  return layout({ title: paid ? "תודה על ההזמנה" : "השלמת הזמנה", settings: s, body });
 }
 
 export function notFoundPage({ settings }) {

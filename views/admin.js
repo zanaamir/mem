@@ -174,17 +174,25 @@ export function productsPage({ settings, aiOn, products, soldMap }) {
   return layout({ title: "מוצרים", body, active: "products", settings, aiOn });
 }
 
+const PAY = { paid: ["שולם אונליין ✓", "s-paid"], pending: ["ממתין לתשלום", "s-new"], mismatch: ["סכום לא תואם — לבדוק!", "s-cancel"] };
+function paymentLine(order, settings) {
+  const p = order.payment;
+  if (!p) return `<p class="muted">ללא תשלום אונליין — לוודא תשלום מול הלקוחה לפני הזמנה מהספק.</p>`;
+  const [label, cls] = PAY[p.status] || [p.status, ""];
+  return `<p><span class="tag ${cls}">${label}</span> <span class="muted small">דרך ${p.provider === "grow" ? "Grow" : "Stripe"}${p.paidAt ? ` · ${new Date(p.paidAt).toLocaleString("he-IL")}` : ""}${p.ref ? ` · אסמכתא ${esc(p.ref)}` : ""}</span></p>`;
+}
+
 function ordersTable(orders, settings) {
   return `<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>תאריך</th><th>לקוחה</th><th>סכום</th><th>סטטוס</th></tr></thead><tbody>${orders
     .map(
-      (o) => `<tr><td><a href="/admin/orders/${o.id}">#${o.number}</a></td><td>${new Date(o.createdAt).toLocaleDateString("he-IL")}</td><td>${esc(o.customer.name)}</td><td>${money(o.total, settings.currency)}</td><td><span class="tag ${STATUS[o.status]?.[1]}">${STATUS[o.status]?.[0]}</span></td></tr>`
+      (o) => `<tr><td><a href="/admin/orders/${o.id}">#${o.number}</a></td><td>${new Date(o.createdAt).toLocaleDateString("he-IL")}</td><td>${esc(o.customer.name)}</td><td>${money(o.total, settings.currency)}${o.payment?.status === "paid" ? ' <span title="שולם אונליין">✓</span>' : ""}</td><td><span class="tag ${STATUS[o.status]?.[1]}">${STATUS[o.status]?.[0]}</span></td></tr>`
     )
     .join("")}</tbody></table></div>`;
 }
 
 export function ordersPage({ settings, aiOn, orders }) {
   const body = html`<h1>הזמנות</h1>
-  <p class="muted">כל הזמנה חדשה: לוודאי תשלום ← ללחוץ "להזמין מהספק" ולהזין את כתובת הלקוחה ← להדביק מספר מעקב ← לסמן "נשלחה".</p>
+  <p class="muted">כל הזמנה: לוודא שהתשלום עבר (✓ ליד הסכום) ← ללחוץ "להזמין מהספק" ולהזין את כתובת הלקוחה ← להדביק מספר מעקב ← לסמן "נשלחה".</p>
   <section class="panel">${orders.length ? ordersTable(orders, settings) : `<p class="muted">אין עדיין הזמנות.</p>`}</section>`;
   return layout({ title: "הזמנות", body, active: "orders", settings, aiOn });
 }
@@ -195,6 +203,7 @@ export function orderPage({ settings, aiOn, order, products }) {
   const phoneIntl = c.phone.replace(/\D/g, "").replace(/^0/, "972");
   const body = html`
   <div class="page-head-row"><h1>הזמנה #${order.number}</h1><span class="tag ${STATUS[order.status]?.[1]}">${STATUS[order.status]?.[0]}</span></div>
+  ${paymentLine(order, settings)}
   <div class="two-col">
     <section class="panel">
       <h2>פריטים</h2>
@@ -282,7 +291,7 @@ export function ideasPage({ settings, aiOn, rec, ai, aiError }) {
   return layout({ title: "רעיונות", body, active: "ideas", settings, aiOn });
 }
 
-export function settingsPage({ settings: s, aiOn, saved }) {
+export function settingsPage({ settings: s, aiOn, saved, payProvider }) {
   const f = (name, label, type = "text", hint = "") =>
     `<label>${label}${hint ? ` <span class="muted small">${hint}</span>` : ""}<input name="${name}" type="${type}" value="${esc(s[name])}" ${type === "number" ? 'step="0.1"' : ""}></label>`;
   const body = html`
@@ -309,7 +318,10 @@ export function settingsPage({ settings: s, aiOn, saved }) {
     </section>
     <section class="panel">
       <h2>תשלום</h2>
-      ${f("paymentUrl", "לינק לתשלום", "url", "אופציונלי. אפשר להשתמש ב-{total} וב-{order}")}
+      ${payProvider
+        ? `<p class="status ok">תשלום אונליין פעיל דרך ${payProvider === "grow" ? "Grow" : "Stripe"}: Apple Pay, Google Pay וכרטיס אשראי ✓</p>`
+        : `<p class="hint">תשלום אונליין (Apple Pay / Google Pay) עדיין לא מחובר. ההוראות נמצאות בקובץ README, בפרק "תשלומים".</p>`}
+      ${payProvider ? "" : f("paymentUrl", "לינק לתשלום ידני", "url", "אופציונלי. אפשר להשתמש ב-{total} וב-{order}")}
       <label>הודעה אחרי הזמנה<textarea name="paymentInstructions" rows="3">${esc(s.paymentInstructions)}</textarea></label>
     </section>
     <section class="panel">
